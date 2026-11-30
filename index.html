@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>entropy-vault — Offline Password Strength Analyzer</title>
+<style>
+  /* Astryx tokens */
+  :root {
+    --bg-canvas: #F6F6F5;
+    --bg-surface: #FFFFFF;
+    --text-primary: #121211;
+    --text-secondary: #64635E;
+    --border-subtle: #E2E1DC;
+    --accent-gradient: linear-gradient(90deg, #93C5FD, #C4B5FD, #F5D0FE);
+    --danger: #B42318;
+    --warning: #B54708;
+    --ok: #067647;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-weight: 400;
+    line-height: 1.5;
+    padding: 24px 16px 64px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  /* PageHeader */
+  .page-header {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 16px; margin-bottom: 24px; flex-wrap: wrap;
+  }
+  .page-header h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+  .page-header p { color: var(--text-secondary); margin-top: 4px; max-width: 560px; }
+  .btn {
+    font: inherit; font-weight: 500; cursor: pointer;
+    border: 1px solid var(--border-subtle); border-radius: 8px;
+    background: var(--bg-surface); color: var(--text-primary);
+    padding: 8px 16px; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--text-secondary); }
+  .btn.primary { background: var(--text-primary); color: #fff; border-color: var(--text-primary); }
+  .btn.primary.active { background: var(--bg-surface); color: var(--text-primary); outline: 2px solid transparent; border: 1px solid transparent; background-image: var(--accent-gradient); background-origin: border-box; background-clip: padding-box, border-box; }
+  .btn:focus-visible, input:focus-visible { outline: 2px solid #7C5CFC; outline-offset: 2px; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .card {
+    background: var(--bg-surface); border: 1px solid var(--border-subtle);
+    border-radius: 12px; padding: 16px; margin-bottom: 24px;
+  }
+  .card h2 { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+  .card h3 { font-size: 14px; font-weight: 600; margin: 16px 0 8px; }
+  /* Input bar */
+  .input-row { display: flex; gap: 8px; }
+  .input-row input {
+    flex: 1; font: inherit; font-size: 18px; padding: 12px 14px;
+    border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-canvas);
+    min-width: 0;
+  }
+  .hint { color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
+  /* Meter */
+  .meter { height: 8px; background: var(--bg-canvas); border-radius: 4px; overflow: hidden; margin-top: 16px; }
+  .meter-fill { height: 100%; width: 0%; background: #D92D20; border-radius: 4px; transition: width .2s ease; }
+  .meter-fill.strong { background: var(--accent-gradient); }
+  .meter-label { display: flex; justify-content: space-between; margin-top: 8px; font-weight: 500; }
+  .meter-label .bits { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tier-Critical { color: var(--danger); }
+  .tier-Weak { color: var(--danger); }
+  .tier-Fair { color: var(--warning); }
+  .tier-Strong { color: var(--ok); }
+  .tier-VeryStrong { color: var(--ok); }
+  /* Metric matrix */
+  .matrix { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 16px; }
+  @media (min-width: 640px) { .matrix { grid-template-columns: repeat(4, 1fr); } }
+  .metric { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px; }
+  .metric .label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+  .metric .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .metric .sub { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .chip {
+    font-size: 13px; font-weight: 500; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--border-subtle); color: var(--text-secondary);
+  }
+  .chip.on { border-color: var(--text-primary); color: var(--text-primary); }
+  .findings { list-style: none; }
+  .findings li { padding: 6px 0; border-bottom: 1px solid var(--border-subtle); font-size: 14px; }
+  .findings li:last-child { border-bottom: none; }
+  .findings li.warn { color: var(--warning); }
+  .findings li.good { color: var(--ok); }
+  /* DataTable */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border-subtle); }
+  th { font-weight: 500; color: var(--text-secondary); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  /* Generator */
+  .gen-controls { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .gen-controls label { font-weight: 500; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .gen-controls input[type="number"] { width: 72px; font: inherit; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+  .gen-output { display: flex; gap: 8px; }
+  .gen-output input { flex: 1; font: inherit; font-family: ui-monospace, monospace; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-canvas); min-width: 0; }
+  .passphrase { margin-top: 12px; color: var(--text-secondary); font-size: 14px; }
+  .passphrase code { color: var(--text-primary); font-family: ui-monospace, monospace; }
+  /* Compare */
+  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .compare-slot { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px; }
+  .compare-slot .slot-label { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+  .compare-slot .slot-bits { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .compare-slot .slot-tier { font-weight: 500; }
+  .compare-slot .slot-pass { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; color: var(--text-secondary); }
+  .footer { color: var(--text-secondary); font-size: 13px; text-align: center; margin-top: 8px; }
+  kbd { font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page-header">
+    <div>
+      <h1>entropy-vault</h1>
+      <p>Offline password strength analyzer &amp; generator. Entropy math, crack-time
+      modeling, zero network transmission — nothing you type ever leaves this page.</p>
+    </div>
+    <button class="btn primary" id="generateCta" type="button">Generate</button>
+  </header>
+
+  <!-- Analyzer -->
+  <section class="card" aria-label="Password analyzer">
+    <h2>Analyze a password</h2>
+    <div class="input-row">
+      <input id="pwInput" type="password" placeholder="Type a password to analyze…" autocomplete="off" spellcheck="false">
+      <button class="btn" id="toggleVis" type="button" aria-pressed="false">Show</button>
+      <button class="btn" id="pinBtn" type="button">Pin as A</button>
+    </div>
+    <p class="hint">Analyzed locally in your browser. Not sent anywhere, not stored anywhere.</p>
+    <div class="meter" aria-hidden="true"><div class="meter-fill" id="meterFill"></div></div>
+    <div class="meter-label">
+      <span id="tierLabel" class="tier-Critical">Enter a password</span>
+      <span class="bits" id="bitsLabel">— bits</span>
+    </div>
+    <div class="matrix">
+      <div class="metric"><div class="label">Entropy bits</div><div class="value" id="mBits">—</div><div class="sub" id="mBitsSub">effective</div></div>
+      <div class="metric"><div class="label">Pool size</div><div class="value" id="mPool">—</div><div class="sub" id="mPoolSub">character classes</div></div>
+      <div class="metric"><div class="label">Effective length</div><div class="value" id="mLen">—</div><div class="sub">characters</div></div>
+      <div class="metric"><div class="label">Fastest crack</div><div class="value" id="mCrack" style="font-size:18px">—</div><div class="sub">nation-state cluster</div></div>
+    </div>
+    <h3>Character classes — <span style="font-weight:400">L = length, N = pool, H = L × log₂(N)</span></h3>
+    <div class="chips" id="classChips"></div>
+    <h3>Math breakdown</h3>
+    <ul class="findings" id="findings"><li>Waiting for input.</li></ul>
+    <h3>Crack-time estimates — average guesses = 2<sup>(bits − 1)</sup></h3>
+    <table>
+      <thead><tr><th>Threat model</th><th class="num">Guesses / sec</th><th class="num">Average time to crack</th></tr></thead>
+      <tbody id="crackTable"></tbody>
+    </table>
+  </section>
+
+  <!-- Generator -->
+  <section class="card" id="generator" aria-label="Password generator">
+    <h2>Generate a password</h2>
+    <div class="gen-controls">
+      <label>Length <input type="number" id="genLen" min="8" max="64" value="20"></label>
+      <label><input type="checkbox" id="genLower" checked> lowercase</label>
+      <label><input type="checkbox" id="genUpper" checked> uppercase</label>
+      <label><input type="checkbox" id="genDigit" checked> digits</label>
+      <label><input type="checkbox" id="genSymbol" checked> symbols</label>
+      <button class="btn primary" id="genBtn" type="button">Generate</button>
+      <button class="btn" id="genPhraseBtn" type="button">Diceware passphrase</button>
+    </div>
+    <div class="gen-output">
+      <input id="genOut" type="text" readonly placeholder="Your generated password appears here" aria-label="Generated password">
+      <button class="btn" id="copyBtn" type="button">Copy</button>
+      <button class="btn" id="useBtn" type="button">Analyze it</button>
+    </div>
+    <p class="passphrase" id="phraseOut"></p>
+  </section>
+
+  <!-- Comparison -->
+  <section class="card" aria-label="Compare candidates">
+    <h2>Compare two candidates</h2>
+    <div class="compare-grid">
+      <div class="compare-slot" id="slotA">
+        <div class="slot-label">Candidate A (pinned)</div>
+        <div class="slot-bits" id="slotABits">—</div>
+        <div class="slot-tier" id="slotATier">Not pinned yet</div>
+        <div class="slot-pass" id="slotAPass"></div>
+      </div>
+      <div class="compare-slot" id="slotB">
+        <div class="slot-label">Candidate B (current input)</div>
+        <div class="slot-bits" id="slotBBits">—</div>
+        <div class="slot-tier" id="slotBTier">Type a password above</div>
+        <div class="slot-pass" id="slotBPass"></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="footer">entropy-vault · 100% client-side · no accounts, no cookies, no storage — your
+  passwords never leave this page and are never saved.</p>
+</div>
+
+<script src="logic.js"></script>
+<script>
+(function () {
+  var EV = window.EntropyVault;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var pinned = null;
+
+  function mask(pw) { return '•'.repeat(Math.min(pw.length, 24)); }
+
+  function render() {
+    var pw = $('pwInput').value;
+    var r = EV.calculateEntropy(pw);
+    var times = EV.estimateCrackTimes(r.effectiveBits);
+
+    // Meter (0-100 bits scale; gradient only at Strong / Very Strong).
+    var fill = $('meterFill');
+    fill.style.width = Math.min(100, (r.effectiveBits / 100) * 100) + '%';
+    fill.className = 'meter-fill' + ((r.tier === 'Strong' || r.tier === 'Very Strong') ? ' strong' : '');
+    fill.style.background = r.tier === 'Critical' ? '#D92D20'
+      : r.tier === 'Weak' ? '#F04438'
+      : r.tier === 'Fair' ? '#DC6803' : '';
+
+    var tierLabel = $('tierLabel');
+    tierLabel.textContent = pw ? r.tier : 'Enter a password';
+    tierLabel.className = 'tier-' + r.tier.replace(' ', '');
+    $('bitsLabel').textContent = pw
+      ? r.effectiveBits.toFixed(1) + ' bits effective (' + r.rawBits.toFixed(1) + ' raw)'
+      : '— bits';
+
+    $('mBits').textContent = pw ? r.effectiveBits.toFixed(1) : '—';
+    $('mBitsSub').textContent = pw ? 'raw ' + r.rawBits.toFixed(1) + ' − penalty ' + r.penaltyBits.toFixed(1) : 'effective';
+    $('mPool').textContent = pw ? r.poolSize : '—';
+    $('mPoolSub').textContent = pw ? 'L=' + r.length + ' × log₂(' + r.poolSize + ')' : 'character classes';
+    $('mLen').textContent = pw ? r.length : '—';
+    $('mCrack').textContent = pw ? times[3].display : '—';
+
+    // Class chips.
+    var chips = [
+      ['lowercase a–z', r.classes.lower, '26'],
+      ['UPPERCASE A–Z', r.classes.upper, '26'],
+      ['digits 0–9', r.classes.digit, '10'],
+      ['symbols', r.classes.symbol, '32'],
+      ['unicode', r.classes.unicode, '128']
+    ];
+    $('classChips').innerHTML = chips.map(function (c) {
+      return '<span class="chip' + (c[1] ? ' on' : '') + '">' + c[0] + ' · ' + c[2] + '</span>';
+    }).join('');
+
+    // Findings.
+    $('findings').innerHTML = r.findings.map(function (f) {
+      var cls = /No predictable/.test(f) ? 'good' : 'warn';
+      return '<li class="' + cls + '">' + f.replace(/</g, '&lt;') + '</li>';
+    }).join('');
+
+    // Crack-time table.
+    $('crackTable').innerHTML = times.map(function (t) {
+      return '<tr><td>' + t.label + '</td><td class="num">' +
+        t.guessesPerSecond.toExponential(0).replace('e+', '×10^') + ' /s</td>' +
+        '<td class="num">' + t.display + '</td></tr>';
+    }).join('');
+
+    // Comparison slot B = current input.
+    $('slotBBits').textContent = pw ? r.effectiveBits.toFixed(1) + ' bits' : '—';
+    $('slotBTier').textContent = pw ? r.tier : 'Type a password above';
+    $('slotBPass').textContent = pw ? mask(pw) : '';
+  }
+
+  $('pwInput').addEventListener('input', render);
+
+  $('toggleVis').addEventListener('click', function () {
+    var input = $('pwInput');
+    var show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    this.textContent = show ? 'Hide' : 'Show';
+    this.setAttribute('aria-pressed', String(show));
+  });
+
+  $('pinBtn').addEventListener('click', function () {
+    var pw = $('pwInput').value;
+    if (!pw) return;
+    pinned = pw;
+    var r = EV.calculateEntropy(pw);
+    $('slotABits').textContent = r.effectiveBits.toFixed(1) + ' bits';
+    $('slotATier').textContent = r.tier;
+    $('slotATier').className = 'slot-tier tier-' + r.tier.replace(' ', '');
+    $('slotAPass').textContent = mask(pw);
+  });
+
+  function generate() {
+    var opts = {
+      length: Math.max(8, Math.min(64, parseInt($('genLen').value, 10) || 20)),
+      lower: $('genLower').checked,
+      upper: $('genUpper').checked,
+      digit: $('genDigit').checked,
+      symbol: $('genSymbol').checked
+    };
+    try {
+      $('genOut').value = EV.generateSecurePassword(opts);
+      $('phraseOut').textContent = '';
+    } catch (e) {
+      $('genOut').value = '';
+      $('phraseOut').textContent = e.message;
+    }
+  }
+
+  $('genBtn').addEventListener('click', generate);
+  $('generateCta').addEventListener('click', function () {
+    document.getElementById('generator').scrollIntoView({ behavior: 'smooth' });
+    generate();
+  });
+  $('genPhraseBtn').addEventListener('click', function () {
+    $('phraseOut').innerHTML = 'Passphrase: <code>' + EV.generatePassphrase(4) + '</code>';
+    $('genOut').value = '';
+  });
+  $('copyBtn').addEventListener('click', function () {
+    var out = $('genOut');
+    if (!out.value) return;
+    out.select();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(out.value);
+    } else {
+      document.execCommand('copy');
+    }
+    this.textContent = 'Copied';
+    var self = this;
+    setTimeout(function () { self.textContent = 'Copy'; }, 1500);
+  });
+  $('useBtn').addEventListener('click', function () {
+    var v = $('genOut').value;
+    if (!v) return;
+    $('pwInput').value = v;
+    render();
+    $('pwInput').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
